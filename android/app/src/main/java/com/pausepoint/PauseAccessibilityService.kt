@@ -14,7 +14,10 @@ import org.json.JSONArray
  */
 class PauseAccessibilityService : AccessibilityService() {
 
-    private var lastHandled: String? = null
+    companion object {
+        /** Guards against re-triggering while the overlay is already up. */
+        var lastHandled: String? = null
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()

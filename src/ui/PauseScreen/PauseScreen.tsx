@@ -14,6 +14,7 @@ import {
   TextInput,
   StyleSheet,
   ScrollView,
+  Image,
 } from 'react-native';
 import {useTheme} from '../../theme';
 import {Button, Chip} from '../../theme/components';
@@ -30,6 +31,7 @@ export function PauseScreen({route}: {route: RouteParams}) {
 
   const appName = route.appName ?? 'this app';
   const appIcon = route.appIcon;
+  const appIconUri = route.iconUri;
 
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [countdown, setCountdown] = useState(route.countdown ?? DEFAULT_SETTINGS.defaultCountdownSeconds);
@@ -91,11 +93,27 @@ export function PauseScreen({route}: {route: RouteParams}) {
       style={[styles.root, {backgroundColor: colors.background, padding: spacing.lg}]}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.header}>
-          {appIcon ? (
+          {appIconUri ? (
+            <Image
+              source={{uri: appIconUri}}
+              style={[styles.icon, {borderRadius: shape.radiusSm, backgroundColor: colors.neutralSoft}]}
+              accessibilityRole="image"
+              accessibilityLabel={`${appName} icon`}
+            />
+          ) : appIcon ? (
             <Text style={styles.icon} accessibilityRole="image" accessibilityLabel={appName}>
               {appIcon}
             </Text>
-          ) : null}
+          ) : (
+            <View
+              style={[styles.icon, styles.iconFallback, {borderRadius: shape.radiusSm, backgroundColor: colors.surfaceTeal}]}
+              accessibilityRole="image"
+              accessibilityLabel={`${appName} icon`}>
+              <Text style={[styles.iconInitial, {color: colors.onSurfaceTeal}]}>
+                {appName.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
           <Text
             style={[
               styles.appName,
@@ -181,7 +199,9 @@ const styles = StyleSheet.create({
   root: {flex: 1},
   scroll: {flexGrow: 1, alignItems: 'center', paddingVertical: 16},
   header: {alignItems: 'center', marginBottom: 24},
-  icon: {fontSize: 40, marginBottom: 8},
+  icon: {width: 56, height: 56, marginBottom: 8},
+  iconFallback: {alignItems: 'center', justifyContent: 'center'},
+  iconInitial: {fontSize: 24, fontWeight: '700'},
   appName: {fontWeight: '600'},
   ring: {
     width: 120,

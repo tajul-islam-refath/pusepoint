@@ -1,60 +1,120 @@
 /**
- * Dashboard — watch-list management + today's summary (SRS §4.1, FR-1, FR-2, FR-11).
+ * Dashboard — full installed-app list with a watch toggle (SRS §4.1, FR-1, FR-2, FR-11).
+ *
+ * The home screen shows ALL installed apps (with icons); flipping a row's switch
+ * adds/removes it from the watch list immediately. No separate "add" flow.
  */
 
 import React, {useEffect, useState} from 'react';
-import {View, Text, StyleSheet, ScrollView} from 'react-native';
+import {View, Text, StyleSheet, FlatList, Switch, TextInput, Image, ActivityIndicator} from 'react-native';
 import {useTheme} from '../../theme';
-import {Button, Card, Chip} from '../../theme/components';
+import {Button} from '../../theme/components';
 import {useStorage} from '../../app/StorageContext';
 import {useNavigation, RouteParams} from '../../app/Navigator';
 import {getInstalledApps} from '../../app/deviceApps';
-import {syncWatchedApps, syncDefaultCountdown} from '../../native/android/pauseBridge';
-import {WatchedApp, AppIdentity} from '../../core/types';
+import {syncWatchedApps} from '../../native/android/pauseBridge';
+import {AppIdentity, WatchedApp} from '../../core/types';
 import {localDayBounds, filterRange} from '../../core/stats';
 
 export function DashboardScreen({route: _route}: {route: RouteParams}) {
-  const {colors, spacing, typography} = useTheme();
+  const {colors, spacing, shape, typography} = useTheme();
   const storage = useStorage();
   const nav = useNavigation();
-  const [apps, setApps] = useState<WatchedApp[]>([]);
+
+  const [apps, setApps] = useState<AppIdentity[]>([]);
+  const [watched, setWatched] = useState<Set<string>>(new Set());
   const [todayCount, setTodayCount] = useState(0);
-  const [pickable, setPickable] = useState<AppIdentity[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const refresh = async () => {
-    const list = await storage.getWatchedApps();
-    setApps(list);
-    syncWatchedApps(list.map(a => a.appId));
-    if (list.length > 0) syncDefaultCountdown(list[0].countdownSeconds);
+    setLoading(true);
+    const [installed, watchedApps, events] = await Promise.all([
+      getInstalledApps(),
+      storage.getWatchedApps(),
+      storage.getPauseEvents(),
+    ]);
+    const sorted = [...installed].sort((a, b) =>
+      a.displayName.localeCompare(b.displayName),
+    );
+    setApps(sorted);
+    setWatched(new Set(watchedApps.map(w => w.appId)));
+    syncWatchedApps(watchedApps.map(w => w.appId));
+
     const {start, end} = localDayBounds(Date.now());
-    const events = await storage.getPauseEvents(start, end);
     setTodayCount(filterRange(events, start, end).length);
+    setLoading(false);
   };
 
   useEffect(() => {
     refresh();
-    getInstalledApps().then(setPickable);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const addApp = async (identity: AppIdentity) => {
-    const settings = await storage.getSettings();
-    await storage.upsertWatchedApp({
-      appId: identity.appId,
-      displayName: identity.displayName,
-      iconUri: identity.iconUri,
-      dailyLimit: null,
-      countdownSeconds: settings.defaultCountdownSeconds,
-      addedAt: Date.now(),
+  const toggle = async (app: AppIdentity, on: boolean) => {
+    if (on) {
+      const settings = await storage.getSettings();
+      const watchedApp: WatchedApp = {
+        appId: app.appId,
+        displayName: app.displayName,
+        iconUri: app.iconUri,
+        dailyLimit: null,
+        countdownSeconds: settings.defaultCountdownSeconds,
+        addedAt: Date.now(),
+      };
+      await storage.upsertWatchedApp(watchedApp);
+    } else {
+      await storage.removeWatchedApp(app.appId);
+    }
+    setWatched(prev => {
+      const next = new Set(prev);
+      if (on) next.add(app.appId);
+      else next.delete(app.appId);
+      syncWatchedApps([...next]);
+      return next;
     });
-    setAdding(false);
-    await refresh();
   };
 
-  const removeApp = async (appId: string) => {
-    await storage.removeWatchedApp(appId);
-    await refresh();
+  const filtered = query
+    ? apps.filter(a => a.displayName.toLowerCase().includes(query.toLowerCase()))
+    : apps;
+
+  const renderItem = ({item}: {item: AppIdentity}) => {
+    const isOn = watched.has(item.appId);
+    return (
+      <View style={[styles.row, {borderBottomColor: colors.border}]}>
+        <AppIcon uri={item.iconUri} name={item.displayName} />
+        <Text style={[styles.name, {color: colors.text}]} numberOfLines={1}>
+          {item.displayName}
+        </Text>
+        <View style={styles.rowRight}>
+          {isOn ? (
+            <Button
+              label="Preview"
+              variant="ghost"
+              accessibilityLabel={`Preview pause for ${item.displayName}`}
+              onPress={() =>
+                nav.navigate('pause', {
+                  appId: item.appId,
+                  appName: item.displayName,
+                  iconUri: item.iconUri,
+                  countdown: 10,
+                  preview: true,
+                })
+              }
+            />
+          ) : null}
+          <Switch
+            value={isOn}
+            onValueChange={v => toggle(item, v)}
+            thumbColor={isOn ? colors.secondary : undefined}
+            trackColor={{false: colors.neutralSoft, true: colors.secondary}}
+            accessibilityLabel={`Watch ${item.displayName}`}
+            accessibilityRole="switch"
+          />
+        </View>
+      </View>
+    );
   };
 
   return (
@@ -63,53 +123,76 @@ export function DashboardScreen({route: _route}: {route: RouteParams}) {
         Pausepoint
       </Text>
       <Text style={[styles.sub, {color: colors.textMuted, fontSize: typography.fontSize.md}]}>
-        {todayCount} pause{todayCount === 1 ? '' : 's'} shown today
+        {todayCount} pause{todayCount === 1 ? '' : 's'} shown today · toggle an app to watch it
       </Text>
 
-      <ScrollView contentContainerStyle={styles.list}>
-        {apps.length === 0 ? (
-          <Text style={[styles.empty, {color: colors.textMuted}]}>
-            No apps yet. Add one to start a mindful pause.
-          </Text>
-        ) : (
-          apps.map(a => (
-            <Card key={a.appId} style={styles.row}>
-              <View style={styles.rowMain}>
-                <Text style={[styles.rowName, {color: colors.text}]}>{a.displayName}</Text>
-                <Text style={[styles.rowMeta, {color: colors.textMuted}]}>
-                  {a.dailyLimit ? `limit ${a.dailyLimit}/day` : 'no limit'} · {a.countdownSeconds}s
-                </Text>
-              </View>
-              <View style={styles.rowActions}>
-                <Chip label="Preview" onPress={() => nav.navigate('pause', {appId: a.appId, appName: a.displayName, countdown: a.countdownSeconds, preview: true})} />
-                <Button label="Remove" variant="ghost" onPress={() => removeApp(a.appId)} accessibilityLabel={`Remove ${a.displayName}`} />
-              </View>
-            </Card>
-          ))
-        )}
-      </ScrollView>
+      <TextInput
+        style={[
+          styles.search,
+          {
+            borderColor: colors.border,
+            borderRadius: shape.radiusMd,
+            color: colors.text,
+            fontSize: typography.fontSize.md,
+          },
+        ]}
+        placeholder="Search apps"
+        placeholderTextColor={colors.textMuted}
+        value={query}
+        onChangeText={setQuery}
+        accessibilityLabel="Search installed apps"
+      />
 
-      {adding ? (
-        <View style={styles.picker}>
-          <Text style={[styles.pickerTitle, {color: colors.text}]}>Add an app</Text>
-          <View style={styles.pickerChips}>
-            {pickable
-              .filter(p => !apps.some(a => a.appId === p.appId))
-              .map(p => (
-                <Chip key={p.appId} label={p.displayName} onPress={() => addApp(p)} />
-              ))}
-          </View>
-          <Button label="Cancel" variant="ghost" onPress={() => setAdding(false)} />
+      {loading ? (
+        <View style={styles.loader}>
+          <ActivityIndicator size="large" color={colors.secondary} />
+          <Text style={[styles.loaderText, {color: colors.textMuted}]}>
+            Loading your apps…
+          </Text>
         </View>
       ) : (
-        <View style={[styles.footer, {gap: spacing.sm}]}>
-          <Button label="Add app" variant="action" onPress={() => setAdding(true)} />
-          <View style={styles.footerRow}>
-            <Button label="Statistics" variant="outline" onPress={() => nav.navigate('statistics')} />
-            <Button label="Settings" variant="outline" onPress={() => nav.navigate('settings')} />
-          </View>
-        </View>
+        <FlatList
+          data={filtered}
+          keyExtractor={item => item.appId}
+          renderItem={renderItem}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            <Text style={[styles.empty, {color: colors.textMuted}]}>
+              No apps match “{query}”.
+            </Text>
+          }
+        />
       )}
+
+      <View style={[styles.footer, {gap: spacing.sm}]}>
+        <View style={styles.footerRow}>
+          <Button label="Statistics" variant="outline" onPress={() => nav.navigate('statistics')} />
+          <Button label="Settings" variant="outline" onPress={() => nav.navigate('settings')} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function AppIcon({uri, name}: {uri?: string; name: string}) {
+  const {colors, shape} = useTheme();
+  if (uri) {
+    return (
+      <Image
+        source={{uri}}
+        style={[styles.icon, {borderRadius: shape.radiusSm, backgroundColor: colors.neutralSoft}]}
+        accessibilityLabel={`${name} icon`}
+      />
+    );
+  }
+  return (
+    <View
+      style={[styles.icon, styles.iconFallback, {borderRadius: shape.radiusSm, backgroundColor: colors.surfaceTeal}]}
+      accessibilityLabel={`${name} icon`}>
+      <Text style={[styles.iconInitial, {color: colors.onSurfaceTeal}]}>
+        {name.charAt(0).toUpperCase()}
+      </Text>
     </View>
   );
 }
@@ -118,16 +201,22 @@ const styles = StyleSheet.create({
   root: {flex: 1},
   title: {fontWeight: '700', marginTop: 8},
   sub: {marginBottom: 12},
-  list: {gap: 12, paddingBottom: 16},
-  empty: {textAlign: 'center', marginTop: 32},
-  row: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  rowMain: {flexShrink: 1},
-  rowName: {fontSize: 16, fontWeight: '600'},
-  rowMeta: {fontSize: 13, marginTop: 2},
-  rowActions: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  footer: {marginTop: 'auto', paddingTop: 12},
+  search: {minHeight: 40, borderWidth: 1, paddingHorizontal: 12, marginBottom: 8 },
+  list: {paddingBottom: 16},
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  name: {flex: 1, fontSize: 16, marginRight: 8, marginLeft: 12 },
+  rowRight: {flexDirection: 'row', alignItems: 'center', gap: 8 },
+  icon: {width: 40, height: 40 },
+  iconFallback: {alignItems: 'center', justifyContent: 'center' },
+  iconInitial: {fontSize: 18, fontWeight: '700' },
+  loader: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  loaderText: {fontSize: 14 },
+  empty: {textAlign: 'center', marginTop: 24 },
+  footer: {marginTop: 8, paddingTop: 12 },
   footerRow: {flexDirection: 'row', gap: 8, justifyContent: 'space-between'},
-  picker: {marginTop: 16, gap: 12},
-  pickerTitle: {fontSize: 16, fontWeight: '600'},
-  pickerChips: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
 });

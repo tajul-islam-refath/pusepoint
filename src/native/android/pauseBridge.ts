@@ -11,6 +11,7 @@ interface PauseNativeModule {
   isAccessibilityEnabled(): Promise<boolean>;
   canDrawOverlay(): Promise<boolean>;
   openAccessibilitySettings(): void;
+  getInstalledApps(): Promise<unknown>;
   setWatchedApps(json: string): void;
   setDefaultCountdown(seconds: number): void;
   closeOverlay(goHome: boolean): void;
@@ -18,6 +19,17 @@ interface PauseNativeModule {
 
 const Native = (NativeModules as Record<string, PauseNativeModule | undefined>)
   .PauseModule;
+
+/** Preview/test fallback when the native installed-app query is unavailable. */
+const SAMPLE_FALLBACK: AppIdentityLite[] = [
+  {appId: 'com.facebook.katana', displayName: 'Facebook'},
+  {appId: 'com.instagram.android', displayName: 'Instagram'},
+  {appId: 'com.linkedin.android', displayName: 'LinkedIn'},
+  {appId: 'com.zhiliaoapp.musically', displayName: 'TikTok'},
+  {appId: 'com.google.android.youtube', displayName: 'YouTube'},
+  {appId: 'com.twitter.android', displayName: 'X'},
+  {appId: 'com.reddit.frontpage', displayName: 'Reddit'},
+];
 
 export function isPauseNativeAvailable(): boolean {
   return !!Native;
@@ -29,6 +41,34 @@ export function isAccessibilityEnabled(): Promise<boolean> {
 
 export function openAccessibilitySettings(): void {
   Native?.openAccessibilitySettings();
+}
+
+export interface AppIdentityLite {
+  appId: string;
+  displayName: string;
+  iconUri?: string;
+}
+
+/** Real installed-app list on device; SAMPLE_APPS fallback in preview/test. */
+export function getInstalledAppsFromDevice(): Promise<AppIdentityLite[]> {
+  return new Promise(resolve => {
+    if (!Native || !Native.getInstalledApps) {
+      resolve(SAMPLE_FALLBACK);
+      return;
+    }
+    Native.getInstalledApps()
+      .then((list: unknown) => {
+        const arr = Array.isArray(list) ? list : [];
+        resolve(
+          arr.map((m: Record<string, string>) => ({
+            appId: m.appId,
+            displayName: m.displayName,
+            iconUri: m.iconUri,
+          })),
+        );
+      })
+      .catch(() => resolve(SAMPLE_FALLBACK));
+  });
 }
 
 export function syncWatchedApps(appIds: string[]): void {

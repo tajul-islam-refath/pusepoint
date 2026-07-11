@@ -2,6 +2,16 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Android 11+ (API 30+): see all launchable (user-visible) apps without
+         needing the sensitive QUERY_ALL_PACKAGES permission. This lets the
+         watch-list picker enumerate the phone's installed apps. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
       android:name=".MainApplication"
       android:label="@string/app_name"
@@ -28,6 +38,7 @@
       <activity
         android:name=".PauseOverlayActivity"
         android:label="@string/app_name"
+        android:taskAffinity="com.pausepoint.overlay"
         android:launchMode="singleTask"
         android:excludeFromRecents="true"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"

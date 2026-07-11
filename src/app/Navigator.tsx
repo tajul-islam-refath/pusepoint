@@ -22,6 +22,7 @@ export interface RouteParams {
   appId?: string;
   appName?: string;
   appIcon?: string;
+  iconUri?: string;
   countdown?: number;
   preview?: boolean;
   /** True when rendered inside the Android overlay Activity (E3). */
