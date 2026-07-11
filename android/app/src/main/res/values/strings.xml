@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">pausepoint</string>
+    <string name="pause_accessibility_description">Pausepoint uses this service solely to detect when a watched app opens, so it can show a brief, dismissible reflective pause. It does not read your screen content or any app data.</string>
 </resources>

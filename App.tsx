@@ -1,45 +1,44 @@
 /**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
+ * Pausepoint — React Native entry point.
  */
 
-import { NewAppScreen } from '@react-native/new-app-screen';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import {StatusBar, useColorScheme} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import {ThemeProvider} from './src/theme';
+import {StorageProvider} from './src/app/StorageContext';
+import {AppNavigator} from './src/app/Navigator';
 
-function App() {
+interface LaunchProps {
+  screen?: string;
+  appId?: string;
+  appName?: string;
+  countdown?: number;
+}
+
+function App(props: LaunchProps = {}) {
   const isDarkMode = useColorScheme() === 'dark';
+
+  const isOverlay = props.screen === 'pause';
+  const initialName = isOverlay ? 'pause' : 'onboarding';
+  const initialParams = isOverlay
+    ? {
+        appId: props.appId,
+        appName: props.appName,
+        countdown: props.countdown,
+        overlay: true,
+      }
+    : {};
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
+      <ThemeProvider>
+        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+        <StorageProvider>
+          <AppNavigator initialName={initialName} initialParams={initialParams} />
+        </StorageProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
-
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
-
-  return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-});
 
 export default App;
